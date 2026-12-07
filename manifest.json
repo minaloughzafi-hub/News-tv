@@ -1,0 +1,13 @@
+{
+  "name": "قنوات إخبارية",
+  "short_name": "أخبار",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#07241C",
+  "theme_color": "#07241C",
+  "icons": [
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

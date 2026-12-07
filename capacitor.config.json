@@ -1,0 +1,12 @@
+{
+  "appId": "com.news.tv",
+  "appName": "قنوات إخبارية",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "plugins": {
+    "CapacitorHttp": { "enabled": true }
+  }
+}

@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0F1115">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.png">
+<title>قنوات إخبارية</title>
+<style>
+  :root{ --bg:#0F1115; --panel:#1A1D24; --line:#2C313C; --accent:#E23744; --text:#F1F2F4; --muted:#9AA1AD; }
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body{ margin:0; height:100%; background:var(--bg); color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif; }
+  body{ display:flex; flex-direction:column; padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom); }
+  header{ padding:12px 16px 4px; text-align:center; }
+  h1{ margin:0; font-size:20px; }
+  h1 span{ color:var(--accent); }
+
+  .stage{ position:relative; background:#000; width:100%; aspect-ratio:16/9; flex:0 0 auto; }
+  .stage video{ width:100%; height:100%; background:#000; object-fit:contain; display:block; }
+  .stage .msg{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center;
+    padding:16px; font-size:15px; color:var(--text); background:rgba(0,0,0,.55); pointer-events:none; }
+  .stage .msg.hide{ display:none; }
+  .stage .ctrl{ position:absolute; left:0; right:0; bottom:0; display:flex; align-items:center; gap:8px; padding:8px 10px;
+    background:linear-gradient(transparent, rgba(0,0,0,.75)); }
+  .stage .ctrl .ttl{ flex:1; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .stage .ctrl button{ background:rgba(255,255,255,.14); border:0; color:#fff; border-radius:10px; padding:7px 12px; font-size:16px; }
+  .stage.fs{ position:fixed; inset:0; z-index:50; aspect-ratio:auto; width:100vw; height:100vh; }
+
+  .tabs{ display:flex; gap:6px; padding:8px 16px 4px; }
+  .tabs button{ flex:1; padding:10px 4px; border-radius:12px; border:1px solid var(--line); background:var(--panel);
+    color:var(--muted); font-size:15px; }
+  .tabs button.on{ background:var(--accent); color:#fff; border-color:var(--accent); font-weight:700; }
+  .tools{ display:flex; gap:8px; padding:6px 16px; }
+  .tools input, .tools select{ padding:11px 12px; border-radius:12px; border:1px solid var(--line);
+    background:var(--panel); color:var(--text); font-size:15px; outline:none; }
+  .tools input{ flex:1; min-width:0; }
+  .tools select{ flex:0 1 42%; min-width:0; }
+  .hidden{ display:none !important; }
+
+  #list{ flex:1; overflow-y:auto; padding:4px 16px 12px; }
+  .item{ display:flex; align-items:center; gap:12px; padding:10px 12px; margin-bottom:8px; border-radius:14px;
+    background:var(--panel); border:1px solid transparent; }
+  .item.active{ border-color:var(--accent); }
+  .item .logo{ width:46px; height:46px; border-radius:10px; background:#fff; object-fit:contain; flex:0 0 auto; }
+  .item .logo.ph{ background:var(--line); display:flex; align-items:center; justify-content:center; font-size:22px; }
+  .item .tx{ flex:1; min-width:0; }
+  .item .nm{ font-size:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .item .sb{ font-size:12px; color:var(--muted); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .item .fav{ font-size:22px; color:var(--muted); padding:0 4px; }
+  .item .fav.on{ color:#F5B301; }
+  .empty{ text-align:center; color:var(--muted); padding:30px 0; }
+</style>
+</head>
+<body>
+  <header><h1><span>●</span> قنوات إخبارية</h1></header>
+
+  <div class="stage" id="stage">
+    <video id="tv" playsinline webkit-playsinline preload="none"></video>
+    <div class="msg" id="msg">اختر قناة للبدء</div>
+    <div class="ctrl">
+      <div class="ttl" id="ttl"></div>
+      <button id="btn-play" aria-label="تشغيل / إيقاف">⏯</button>
+      <button id="btn-fs" aria-label="ملء الشاشة">⛶</button>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button id="tab-ar" class="on">عربي</button>
+    <button id="tab-world">عالمي</button>
+    <button id="tab-favs">★ المفضلة</button>
+  </div>
+
+  <div class="tools">
+    <input id="search" type="search" placeholder="ابحث عن قناة…" autocomplete="off">
+    <select id="country" class="hidden" aria-label="الدولة"></select>
+  </div>
+
+  <div id="list"></div>
+
+<script src="hls.min.js"></script>
+<script>
+(function(){
+  var SRC_AR = "https://iptv-org.github.io/iptv/languages/ara.m3u";
+  var SRC_WORLD = "https://iptv-org.github.io/iptv/categories/news.m3u";
+
+  var video = document.getElementById("tv");
+  var stage = document.getElementById("stage");
+  var msg = document.getElementById("msg");
+  var ttl = document.getElementById("ttl");
+  var listEl = document.getElementById("list");
+  var searchBox = document.getElementById("search");
+  var countrySel = document.getElementById("country");
+  var tabs = { ar: document.getElementById("tab-ar"), world: document.getElementById("tab-world"), favs: document.getElementById("tab-favs") };
+
+  var mode = "ar";
+  var lists = { ar: [], world: [] };
+  var loaded = { ar: false, world: false };
+  var current = null, hls = null, token = 0, nativeTimer = null, wantPlay = false;
+  var favs = {};
+  try{ favs = JSON.parse(localStorage.getItem("tv-favs") || "{}"); }catch(e){}
+  function saveFavs(){ try{ localStorage.setItem("tv-favs", JSON.stringify(favs)); }catch(e){} }
+
+  function norm(s){ return (s||"").toString().replace(/[\u064B-\u065F\u0670]/g,"").replace(/[أإآ]/g,"ا").replace(/ة/g,"ه").replace(/ى/g,"ي").toLowerCase(); }
+  function regionName(cc){ try{ return new Intl.DisplayNames(["ar"], { type:"region" }).of(cc) || cc; }catch(e){ return cc; } }
+  function showMsg(t){ msg.textContent = t; msg.classList.remove("hide"); }
+  function hideMsg(){ msg.classList.add("hide"); }
+
+  // ===== قراءة ملف M3U =====
+  function parseM3U(text){
+    var out = [], lines = text.split(/\r?\n/), meta = null, skip = false, seen = {};
+    for (var i = 0; i < lines.length; i++){
+      var l = lines[i].trim();
+      if (!l) continue;
+      if (l.indexOf("#EXTINF") === 0){
+        meta = {}; skip = false;
+        l.replace(/([\w-]+)="([^"]*)"/g, function(_, k, v){ meta[k] = v; return ""; });
+        meta.title = l.substring(l.lastIndexOf(",") + 1).trim();
+      } else if (l.indexOf("#EXTVLCOPT") === 0){
+        if (/http-referrer|http-user-agent|http-origin/i.test(l)) skip = true;   // تحتاج ترويسات خاصة، لا تعمل هنا
+      } else if (l.charAt(0) !== "#" && meta){
+        var raw = meta.title || "";
+        if (!skip && !/geo-?blocked/i.test(raw) && !seen[l]){
+          seen[l] = 1;
+          var id = meta["tvg-id"] || "";
+          var cc = "";
+          var m = id.match(/\.([a-z]{2})(@|$)/i); if (m) cc = m[1].toUpperCase();
+          var name = raw.replace(/\s*[\(\[][^\)\]]*[\)\]]\s*/g, " ").replace(/\s+/g, " ").trim() || raw;
+          out.push({
+            key: "t" + out.length + "-" + name, name: name, url: l, logo: meta["tvg-logo"] || "",
+            cc: cc, group: meta["group-title"] || "",
+            sub: [cc ? regionName(cc) : "", (raw.match(/\((\d{3,4}p)\)/) || [])[1] || ""].filter(Boolean).join(" • ")
+          });
+        }
+        meta = null; skip = false;
+      }
+    }
+    return out;
+  }
+
+  async function load(which){
+    showMsgList("جاري تحميل القنوات…");
+    var url = which === "ar" ? SRC_AR : SRC_WORLD, cacheKey = "tv-cache-" + which;
+    try{
+      var r = await fetch(url);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      var arr = parseM3U(await r.text());
+      if (which === "ar"){
+        var news = arr.filter(function(c){ return /news/i.test(c.group); });
+        arr = news.length >= 5 ? news : arr;
+      }
+      lists[which] = arr; loaded[which] = true;
+      try{ localStorage.setItem(cacheKey, JSON.stringify(arr)); }catch(e){}
+    }catch(err){
+      console.error(err);
+      try{ lists[which] = JSON.parse(localStorage.getItem(cacheKey) || "[]"); }catch(e){ lists[which] = []; }
+      loaded[which] = lists[which].length > 0;
+      if (!lists[which].length){ showMsgList("تعذر تحميل القنوات. تأكد من اتصالك بالإنترنت."); return; }
+    }
+    if (which === "world") fillCountries();
+    render();
+  }
+
+  function fillCountries(){
+    var seen = {};
+    lists.world.forEach(function(c){ if (c.cc) seen[c.cc] = 1; });
+    var codes = Object.keys(seen).sort(function(a,b){ return regionName(a).localeCompare(regionName(b), "ar"); });
+    countrySel.innerHTML = "";
+    var all = document.createElement("option"); all.value = ""; all.textContent = "كل الدول"; countrySel.appendChild(all);
+    codes.forEach(function(c){ var o = document.createElement("option"); o.value = c; o.textContent = regionName(c); countrySel.appendChild(o); });
+  }
+
+  // ===== العرض =====
+  function showMsgList(t){ listEl.innerHTML = ""; var e = document.createElement("div"); e.className = "empty"; e.textContent = t; listEl.appendChild(e); }
+
+  function render(){
+    var q = norm(searchBox.value.trim()), src;
+    if (mode === "favs") src = Object.keys(favs).map(function(k){ return favs[k]; });
+    else src = lists[mode];
+    src = src.filter(function(c){
+      if (mode === "world" && countrySel.value && c.cc !== countrySel.value) return false;
+      return !q || norm(c.name).indexOf(q) !== -1;
+    });
+    if (!src.length){ showMsgList(mode === "favs" ? "لا توجد قنوات مفضلة بعد — اضغط ☆ بجانب أي قناة" : "لا توجد نتائج"); return; }
+    listEl.innerHTML = "";
+    var frag = document.createDocumentFragment();
+    src.forEach(function(c){
+      var row = document.createElement("div");
+      row.className = "item" + (current && current.url === c.url ? " active" : "");
+      var logo;
+      if (c.logo){
+        logo = document.createElement("img"); logo.className = "logo"; logo.loading = "lazy"; logo.src = c.logo;
+        logo.onerror = function(){ var ph = document.createElement("div"); ph.className = "logo ph"; ph.textContent = "📺"; logo.replaceWith(ph); };
+      } else { logo = document.createElement("div"); logo.className = "logo ph"; logo.textContent = "📺"; }
+      var tx = document.createElement("div"); tx.className = "tx";
+      var nm = document.createElement("div"); nm.className = "nm"; nm.textContent = c.name; tx.appendChild(nm);
+      if (c.sub){ var sb = document.createElement("div"); sb.className = "sb"; sb.textContent = c.sub; tx.appendChild(sb); }
+      var fav = document.createElement("span"); fav.className = "fav" + (favs[c.url] ? " on" : "");
+      fav.textContent = favs[c.url] ? "★" : "☆";
+      fav.onclick = function(ev){
+        ev.stopPropagation();
+        if (favs[c.url]) delete favs[c.url]; else favs[c.url] = c;
+        saveFavs(); render();
+      };
+      row.appendChild(logo); row.appendChild(tx); row.appendChild(fav);
+      row.onclick = function(){ play(c); };
+      frag.appendChild(row);
+    });
+    listEl.appendChild(frag);
+  }
+
+  function setMode(m){
+    mode = m;
+    Object.keys(tabs).forEach(function(k){ tabs[k].classList.toggle("on", k === m); });
+    countrySel.classList.toggle("hidden", m !== "world");
+    if (m === "favs") render();
+    else if (!loaded[m]) load(m);
+    else render();
+  }
+  tabs.ar.onclick = function(){ setMode("ar"); };
+  tabs.world.onclick = function(){ setMode("world"); };
+  tabs.favs.onclick = function(){ setMode("favs"); };
+  searchBox.addEventListener("input", render);
+  countrySel.addEventListener("change", render);
+
+  // ===== الخدمة الأمامية =====
+  var FS = (window.Capacitor && window.Capacitor.Plugins) ? window.Capacitor.Plugins.ForegroundService : null;
+  var fsOn = false;
+  async function fsStart(){
+    if (!FS) return;
+    try{ if (FS.requestPermissions) await FS.requestPermissions(); }catch(e){}
+    try{
+      await FS.startForegroundService({ id: 7003, title: "قنوات إخبارية", body: current ? current.name : "", smallIcon: "ic_stat_radio" });
+      fsOn = true;
+    }catch(e){ console.log("fs", e); }
+  }
+  async function fsUpdate(){
+    if (!FS || !fsOn) return;
+    try{ await FS.updateForegroundService({ id: 7003, title: "قنوات إخبارية", body: current ? current.name : "", smallIcon: "ic_stat_radio" }); }catch(e){}
+  }
+  async function fsStop(){
+    if (!FS || !fsOn) return;
+    try{ await FS.stopForegroundService(); }catch(e){}
+    fsOn = false;
+  }
+
+  // ===== التشغيل: محاولة أصلية أولا ثم hls.js =====
+  function cleanup(){
+    clearTimeout(nativeTimer);
+    if (hls){ try{ hls.destroy(); }catch(e){} hls = null; }
+    video.pause(); video.removeAttribute("src"); video.load();
+  }
+
+  function fail(t){
+    wantPlay = false; clearTimeout(nativeTimer);
+    showMsg(t || "تعذّر تشغيل هذه القناة (قد تكون متوقفة أو محجوبة في منطقتك). جرّب قناة أخرى.");
+    fsStop();
+  }
+
+  function tryHls(my, url){
+    if (my !== token) return;
+    if (!window.Hls || !Hls.isSupported() || !/\.m3u8/i.test(url)) return fail();
+    if (hls){ try{ hls.destroy(); }catch(e){} }
+    video.removeAttribute("src"); video.load();
+    hls = new Hls({ lowLatencyMode: false, maxBufferLength: 20, manifestLoadingMaxRetry: 2, levelLoadingMaxRetry: 2, fragLoadingMaxRetry: 3 });
+    hls.on(Hls.Events.ERROR, function(_, d){
+      if (my !== token || !d.fatal) return;
+      if (d.type === Hls.ErrorTypes.MEDIA_ERROR){ try{ hls.recoverMediaError(); return; }catch(e){} }
+      fail();
+    });
+    hls.on(Hls.Events.MANIFEST_PARSED, function(){ var p = video.play(); if (p && p.catch) p.catch(function(){}); });
+    hls.loadSource(url);
+    hls.attachMedia(video);
+  }
+
+  function play(ch){
+    current = ch; wantPlay = true;
+    var my = ++token;
+    cleanup();
+    ttl.textContent = ch.name;
+    showMsg("جاري الاتصال: " + ch.name);
+    render();
+    fsStart().then(fsUpdate);
+
+    var url = ch.url;
+    var isHls = /\.m3u8/i.test(url);
+    // المحاولة الأصلية (بدون CORS)، وإن فشلت أو تأخرت نجرّب hls.js
+    video.src = url;
+    var p = video.play(); if (p && p.catch) p.catch(function(){});
+    if (isHls){
+      var onErr = function(){
+        video.removeEventListener("error", onErr);
+        if (my === token) tryHls(my, url);
+      };
+      video.addEventListener("error", onErr);
+      nativeTimer = setTimeout(function(){
+        if (my === token && video.readyState < 3){ video.removeEventListener("error", onErr); tryHls(my, url); }
+      }, 9000);
+    } else {
+      nativeTimer = setTimeout(function(){ if (my === token && video.readyState < 3) fail(); }, 15000);
+      video.addEventListener("error", function once(){ video.removeEventListener("error", once); if (my === token) fail(); });
+    }
+  }
+
+  video.addEventListener("playing", function(){ hideMsg(); clearTimeout(nativeTimer); });
+  video.addEventListener("waiting", function(){ if (wantPlay) showMsg("جاري التحميل…"); });
+
+  document.getElementById("btn-play").onclick = function(){
+    if (!current) return;
+    if (video.paused){ wantPlay = true; var p = video.play(); if (p && p.catch) p.catch(function(){}); }
+    else { video.pause(); }
+  };
+
+  // ===== ملء الشاشة (CSS + قفل الاتجاه الأفقي) =====
+  var SO = (window.Capacitor && window.Capacitor.Plugins) ? window.Capacitor.Plugins.ScreenOrientation : null;
+  function setFull(on){
+    stage.classList.toggle("fs", on);
+    if (SO){ try{ on ? SO.lock({ orientation: "landscape" }) : SO.unlock(); }catch(e){} }
+  }
+  document.getElementById("btn-fs").onclick = function(){ setFull(!stage.classList.contains("fs")); };
+
+  var AppPlugin = (window.Capacitor && window.Capacitor.Plugins) ? window.Capacitor.Plugins.App : null;
+  if (AppPlugin && AppPlugin.addListener){
+    AppPlugin.addListener("backButton", function(){
+      if (stage.classList.contains("fs")) setFull(false); else AppPlugin.minimizeApp();
+    });
+  }
+
+  load("ar");
+})();
+</script>
+<script>
+if("serviceWorker" in navigator && location.protocol.indexOf("http")===0 && location.hostname!=="localhost"){
+  navigator.serviceWorker.register("sw.js").catch(function(){});
+}
+</script>
+</body>
+</html>

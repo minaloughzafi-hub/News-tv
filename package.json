@@ -1,0 +1,17 @@
+{
+  "name": "news-tv",
+  "version": "1.0.0",
+  "private": true,
+  "description": "قنوات إخبارية",
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/app": "^6.0.1",
+    "@capacitor/core": "^6.1.2",
+    "@capacitor/screen-orientation": "^6.0.2",
+    "@capawesome-team/capacitor-android-foreground-service": "^6.0.0",
+    "hls.js": "^1.5.15"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2"
+  }
+}

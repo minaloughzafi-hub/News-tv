@@ -26,7 +26,13 @@
     background:linear-gradient(transparent, rgba(0,0,0,.75)); }
   .stage .ctrl .ttl{ flex:1; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .stage .ctrl button{ background:rgba(255,255,255,.14); border:0; color:#fff; border-radius:10px; padding:7px 12px; font-size:16px; }
-  .stage.fs{ position:fixed; inset:0; z-index:50; aspect-ratio:auto; width:100vw; height:100vh; }
+  .stage.fs{ position:fixed; top:0; left:0; right:0; bottom:0; z-index:50; aspect-ratio:auto; width:100%; height:100%; background:#000; }
+  .stage.fs video{ object-fit:var(--fit, cover); }
+  .stage.fs .ctrl{ padding:10px max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); transition:opacity .25s; }
+  .stage.fs.idle .ctrl{ opacity:0; pointer-events:none; }
+  #btn-fit{ display:none; }
+  .stage.fs #btn-fit{ display:inline-block; }
+  html.fs-on, html.fs-on body{ background:#000; }
 
   .tabs{ display:flex; gap:6px; padding:8px 16px 4px; overflow-x:auto; scrollbar-width:none; }
   .tabs::-webkit-scrollbar{ display:none; }
@@ -63,6 +69,7 @@
     <div class="ctrl">
       <div class="ttl" id="ttl"></div>
       <button id="btn-play" aria-label="تشغيل / إيقاف">⏯</button>
+      <button id="btn-fit" aria-label="حجم الصورة">↔</button>
       <button id="btn-fs" aria-label="ملء الشاشة">⛶</button>
     </div>
   </div>
@@ -322,13 +329,35 @@
     else { video.pause(); }
   };
 
-  // ===== ملء الشاشة (CSS + قفل الاتجاه الأفقي) =====
+  // ===== ملء الشاشة الكامل (بدون شريط الحالة) =====
   var SO = (window.Capacitor && window.Capacitor.Plugins) ? window.Capacitor.Plugins.ScreenOrientation : null;
+  var IM = (window.Capacitor && window.Capacitor.Plugins) ? window.Capacitor.Plugins.Immersive : null;
+  var FITS = [["cover", "ملء الشاشة"], ["contain", "ملائم"], ["fill", "تمديد"]];
+  var fitIdx = 0;
+  try{ fitIdx = Math.max(0, parseInt(localStorage.getItem("tv-fit") || "0", 10) || 0) % FITS.length; }catch(e){}
+  function applyFit(){ stage.style.setProperty("--fit", FITS[fitIdx][0]); }
+  applyFit();
+  var idleTimer = null;
+  function wake(){
+    stage.classList.remove("idle"); clearTimeout(idleTimer);
+    if (stage.classList.contains("fs")) idleTimer = setTimeout(function(){ stage.classList.add("idle"); }, 3000);
+  }
   function setFull(on){
     stage.classList.toggle("fs", on);
+    document.documentElement.classList.toggle("fs-on", on);
+    if (IM){ try{ on ? IM.enter() : IM.exit(); }catch(e){} }
     if (SO){ try{ on ? SO.lock({ orientation: "landscape" }) : SO.unlock(); }catch(e){} }
+    wake();
   }
-  document.getElementById("btn-fs").onclick = function(){ setFull(!stage.classList.contains("fs")); };
+  document.getElementById("btn-fs").onclick = function(ev){ ev.stopPropagation(); setFull(!stage.classList.contains("fs")); };
+  document.getElementById("btn-fit").onclick = function(ev){
+    ev.stopPropagation();
+    fitIdx = (fitIdx + 1) % FITS.length; applyFit();
+    try{ localStorage.setItem("tv-fit", String(fitIdx)); }catch(e){}
+    showMsg(FITS[fitIdx][1]); setTimeout(function(){ if (!video.paused) hideMsg(); }, 900);
+    wake();
+  };
+  stage.addEventListener("click", wake);
 
   var AppPlugin = (window.Capacitor && window.Capacitor.Plugins) ? window.Capacitor.Plugins.App : null;
   if (AppPlugin && AppPlugin.addListener){

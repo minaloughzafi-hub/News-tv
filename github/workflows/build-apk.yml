@@ -29,6 +29,9 @@ jobs:
       - name: Add Android platform
         run: npx cap add android
 
+      - name: Add fullscreen (immersive) plugin
+        run: node prepare-android.js java
+
       - name: Generate icons
         run: |
           pip install pillow
